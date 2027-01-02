@@ -358,6 +358,9 @@ body:not([data-v=catalogo]) #cat,body[data-v=catalogo] :is(#cocina,#cho,#panel),
 #cat .promos .pag button{white-space:nowrap;flex:none}
 @container (min-width:621px) and (max-width:860px){#cat .promos h2{font-size:34px}.pag .mf{font-size:36px}#cat .promos .pag button{padding:0 15px;font-size:18px}.mesa{height:210px}}
 
+/* v8: pedidos falsos */
+.tb.novi{margin-top:6px;background:none;color:inherit;border:1px solid currentColor}
+
 </style>
 </head>
 <body data-v="cocina">
@@ -535,7 +538,7 @@ const mete = (x) => CARTA.push({ ...x, q: 0, re: reDe(x.n) });
 const seccion = (k) => [...SEC[k][1].map(plato), ...CARTA.slice(BASEC).filter((c) => c.sec === k)];
 const foto = (id) => S.cfg.fotos[id] || FOTOS[id];
 function semilla(cfg) {
-  S = { cfg: Object.assign({ nombre: 'Pollería Tizón Dorado', color: 'rojo', com: 25, min: 35, precios: {}, fotos: {}, extra: [] }, cfg), q: 106, no: {}, n: 41, ped: [], resp: [], inv: {}, cel: 1 };
+  S = { cfg: Object.assign({ nombre: 'Pollería Tizón Dorado', color: 'rojo', com: 25, min: 35, ef: 50, precios: {}, fotos: {}, extra: [] }, cfg), q: 106, no: {}, n: 41, ped: [], resp: [], inv: {}, cel: 1, quien: 'cumplido', plant: [{ cli: 'Renzo Barreto', por: 'Nadie salió a recibirlo', m: 89.9, d: 'El sábado' }, { cli: 'Fiorella Cueva', por: 'No vino a recogerlo', m: 41.9, d: 'Hace 9 días' }] };
   CARTA.length = BASEC; for (const x of S.cfg.extra) mete(x);
   const P = (n, cli, t, it, o = {}) => S.ped.push({ n, cli, t0: BASE - t, it: it.split(' ').map((x) => { const [id, q] = x.split(':'); return { id, q: +q || 1, p: plato(id).p }; }), notas: [], e: 'entregado', modo: 'delivery', pago: 'yape', hecho: {}, ...o, envio: o.modo === 'recojo' ? 0 : ZONAS.find((z) => z.n === (o.zona || 'Centro')).p, zona: o.modo === 'recojo' ? '' : o.zona || 'Centro', op: o.pago === 'efectivo' ? '' : String(20714433 + n * 7919) });
   P(24, 'Rosario Paz', 148, 'ent inc'); P(25, 'Iván Quiroz', 141, 'mos:2 inp:2', { zona: 'Primavera' }); P(26, 'Gladys Ríos', 127, 'med chi', { pago: 'efectivo', moto: 'Kevin', rend: 1 });
@@ -619,12 +622,21 @@ function pideDir() {
   if (D.modo === 'recojo') return pidePago();
   if (D.dir) { const z = zonaDe(D.dir) || ZONAS.find((x) => x.n === D.zona); if (z) { D.zona = z.n; D.envio = z.p; D.st = 'ref'; return bot('¿Alguna referencia para el motorizado?'); } return pideZona(); }
   if (D.zona && D.zona !== CASA.zona) { D.st = 'dir'; return bot(`¿A qué dirección en ${D.zona} te lo llevamos?`, [['Lo recojo yo', 'recojo']]); }
+  if (confia() === 'nuevo') { D.st = 'dir'; return bot('¿A qué dirección te lo llevamos? Pon también la zona.', [['Lo recojo yo', 'recojo']]); }
   D.st = 'casa'; bot(`¿Te lo llevamos a ${CASA.dir}, ${CASA.zona}, como la última vez?`, [['Sí, ahí mismo', 'casa'], ['Otra dirección', 'otra'], ['Lo recojo yo', 'recojo']]);
 }
 function pideZona(p = '¿En qué zona es?') { D.st = 'zona'; bot(p, [['Elegir zona', 'zonas', '', 'lista']]); }
+/* Efectivo según la confianza: quien cumple, siempre; quien es nuevo, hasta un tope; quien ya dejó un pedido plantado, no. */
+const YOC = 'Andrea Silva';
+const confia = () => S.plant.some((x) => x.cli === YOC) ? 'fallo' : S.quien === 'cumplido' || S.ped.some((p) => p.mio && p.e === 'entregado') ? 'cumplido' : 'nuevo';
+const puedeEf = (t) => ({ cumplido: true, nuevo: t <= S.cfg.ef, fallo: false })[confia()];
+const sinEf = () => confia() === 'fallo' ? 'La última vez no pudimos entregarte el pedido, así que este se paga antes por Yape.' : S.cfg.ef ? `Como es tu primer pedido, en efectivo aceptamos hasta ${s0(S.cfg.ef)}. Este se paga antes por Yape.` : 'Como es tu primer pedido, se paga antes por Yape.';
+const planta = (p, por) => { S.plant = [{ cli: p.cli, por, m: total(p), d: 'Hoy' }, ...S.plant.filter((x) => x.cli !== p.cli)]; U.pt.dueno = 1; };
+const VENCE = 15; /* minutos que se espera el Yape */
+function vencen() { for (const p of S.ped) if (p.e === 'retenido' && p.vence && ahora() > p.vence && !['cel', 'busca', 'menos'].includes(p.chk)) { anula(p); if (p.mio) apaga(); alCliente(p, `No llegó el Yape del pedido n.º ${p.n} y lo anulamos. Si todavía lo quieres, escríbeme y lo hacemos de nuevo.`); } }
 function pidePago() {
   D.st = 'pago'; const donde = D.modo === 'recojo' ? 'Lo recoges en el local.' : `Va a ${esc(D.dir)}, ${D.zona}. Delivery ${sol(D.envio)}.`;
-  bot(`${donde}\nEl total es *${sol(totalD(D))}*. ¿Cómo pagas?`.replace(/\*(.+?)\*/, '<b>$1</b>'), [['Yape', 'yape'], [D.modo === 'recojo' ? 'Efectivo al recoger' : 'Efectivo al recibir', 'efec']]);
+  bot(`${donde}\nEl total es *${sol(totalD(D))}*. ¿Cómo pagas?`.replace(' ¿Cómo pagas?', () => puedeEf(totalD(D)) ? ' ¿Cómo pagas?' : `\n${sinEf()}`).replace(/\*(.+?)\*/, '<b>$1</b>'), !puedeEf(totalD(D)) ? [['Pagar con Yape', 'yape']] : [['Yape', 'yape'], [D.modo === 'recojo' ? 'Efectivo al recoger' : 'Efectivo al recibir', 'efec']]);
 }
 function crea(extra) {
   const p = { n: S.n++, cli: 'Andrea Silva', mio: 1, t0: ahora(), it: D.it.map((i) => ({ ...i, p: precio(i.id) })), notas: D.notas, modo: D.modo, zona: D.zona, envio: D.envio, dir: D.dir, ref: D.ref, pin: D.pin, hecho: {}, ...extra };
@@ -649,7 +661,7 @@ function yapea(p, caso) {
   const g = gen;
   setTimeout(() => {
     if (g !== gen || p.e !== 'retenido') return;
-    if (caso === 'falsa') { p.chk = 'no'; U.pt.dueno = 1; bot('Recibí tu captura, pero el pago todavía no aparece en nuestra cuenta. Apenas entre, tu pedido pasa a cocina.', [['Volver a revisar', 'rev'], ['Pagar en efectivo', 'aefec']]); aviso('Captura sin abono.', `Al celular no llegó ningún Yape. El pedido ${p.n} no pasó a cocina.`); return pinta(); }
+    if (caso === 'falsa') { p.chk = 'no'; U.pt.dueno = 1; bot('Recibí tu captura, pero el pago todavía no aparece en nuestra cuenta. Apenas entre, tu pedido pasa a cocina.', [['Volver a revisar', 'rev'], confia() === 'cumplido' ? ['Pagar en efectivo', 'aefec'] : ['Hablar con alguien', 'encarg']]); aviso('Captura sin abono.', `Al celular no llegó ningún Yape. El pedido ${p.n} no pasó a cocina.`); return pinta(); }
     if (!S.cel) { p.chk = 'cel'; U.pt.dueno = 1; bot('Estamos verificando tu pago. Te confirmo por aquí en unos minutos.'); aviso('El celular del Yape no responde.', `Revisa a mano el pago del pedido ${p.n}.`); return pinta(); }
     if (caso === 'menos') { p.chk = 'menos'; p.dio = monto; U.pt.dueno = 1; celular(avisoYape(p.cli, monto), ['MacroDroid leyó el aviso y lo envió', `El pedido ${p.n} es de ${sol(t)}`, `Faltan ${sol(t - monto)}: no pasa a cocina`]); bot(`Me llegaron ${sol(monto)} y tu pedido es de ${sol(t)}. Faltan <b>${sol(t - monto)}</b>.`, [['Ya yapeé lo que falta', 'resto'], ['Hablar con alguien', 'encarg']], '', 1800); return pinta(); }
     yapOk(p, monto);
@@ -660,8 +672,8 @@ function situacion(p) {
   return ({ retenido: 'Tu pedido está esperando el pago. Apenas entre, pasa a cocina.', nuevo: `Tu pedido n.º ${p.n} está en cola en cocina. Va para las ${h}.`, prep: `Lo están preparando ahora mismo. Va para las ${h}.`, listo: p.modo === 'recojo' ? 'Ya está listo, puedes venir a recogerlo.' : 'Ya está listo y empacado. Sale con el próximo motorizado.', asignado: `Ya lo tiene ${p.moto}, está por salir.`, camino: `${p.moto} va en camino a tu dirección.`, puerta: `${p.moto} está afuera con tu pedido.`, problema: `${p.moto} no logró entregarlo. ¿Puedes salir o contestar la llamada?`, entregado: `Tu pedido n.º ${p.n} ya figura como entregado.` })[p.e];
 }
 function cobraEf(n) {
-  const t = totalD(D); if (n && n < t) return bot(`El total es ${sol(t)}. ¿Con cuánto vas a pagar?`);
-  const p = crea({ pago: 'efectivo', paga: n || t }); aCocina(p, n > t ? `Anotado. Te llevamos ${sol(n - t)} de vuelto.` : 'Anotado, pagas con monto exacto.');
+  const t = totalD(D); if (!puedeEf(t)) return bot(sinEf(), [['Pagar con Yape', 'yape']]); if (n && n < t) return bot(`El total es ${sol(t)}. ¿Con cuánto vas a pagar?`);
+  const p = crea({ pago: 'efectivo', paga: n || t, nuevo: confia() === 'nuevo' }); aCocina(p, n > t ? `Anotado. Te llevamos ${sol(n - t)} de vuelto.` : 'Anotado, pagas con monto exacto.');
 }
 function escribe(txt, audio) {
   txt = txt.trim(); if (!txt) return;
@@ -683,7 +695,7 @@ function escribe(txt, audio) {
   if (/\b(hacen delivery|llegan a|reparten|cobran (de|por) (delivery|envio))\b/.test(t)) { const z = zonaDe(t); return bot(z ? `Sí, llegamos a ${z.n}. El delivery cuesta ${sol(z.p)}.` : LEJOS.test(t) ? 'Hasta allá todavía no llegamos, pero puedes recogerlo en el local.' : `Sí, llegamos a ${lista(ZONAS.map((x) => x.n))}. Cuesta de ${sol(5)} a ${sol(8)} según la zona.`); }
   if (D) {
     const s = D.st;
-    if (s === 'dir') { D.dir = txt; return pideDir(); }
+    if (s === 'dir') { D.dir = txt; const z = zonaDe(txt); if (z && llano(txt).endsWith(llano(z.n))) { const c = txt.slice(0, -z.n.length).replace(/[\s,.-]+$/, ''); if (c) { D.zona = z.n; D.envio = z.p; D.dir = c; D.st = 'ref'; return bot('¿Alguna referencia para el motorizado?'); } } return pideDir(); }
     if (s === 'zona') { const z = zonaDe(txt); if (z) return ponZona(z); return LEJOS.test(t) ? lejos() : pideZona('Esa zona no la ubico. Elígela de la lista, por favor.'); }
     if (s === 'ref') { D.ref = /^(no|ninguna|nada)\b/.test(t) ? '' : txt; return pidePago(); }
     if (s === 'cash') { const n = /\d+/.exec(t); return /exacto|justo|sencillo/.test(t) ? cobraEf(0) : n ? cobraEf(+n[0]) : bot('¿Con qué monto vas a pagar? Por ejemplo, 100.'); }
@@ -694,7 +706,7 @@ function escribe(txt, audio) {
     if (/^(si|ok|okey|dale|confirmo|confirmar|claro|ya|asi)\b/.test(t) && ['resumen', 'ofrece'].includes(s) && !entender(txt).it.length) return s === 'ofrece' ? A.ofr(/^asi/.test(t) ? '0' : '1') : A.conf();
     if (/^no\b/.test(t) && s === 'ofrece') return A.ofr('0');
   }
-  if (/\b(lo de siempre|lo mismo)\b/.test(t)) { nuevoD(); D.ofr = 1; const av = suma([{ id: 'ent', q: 1 }, { id: 'inc', q: 1 }]); return D.it.length ? resumen(av + 'Lo de siempre entonces.') : bot(av); }
+  if (/\b(lo de siempre|lo mismo)\b/.test(t)) { if (confia() === 'nuevo') return bot('Este es tu primer pedido con nosotros. ¿Qué te provoca?', [['Ver la carta', 'carta']]); nuevoD(); D.ofr = 1; const av = suma([{ id: 'ent', q: 1 }, { id: 'inc', q: 1 }]); return D.it.length ? resumen(av + 'Lo de siempre entonces.') : bot(av); }
   const r = entender(txt);
   if (r.it.length || r.gas || (D && r.notas.length)) {
     if (!D) nuevoD();
@@ -706,7 +718,7 @@ function escribe(txt, audio) {
     if (!D.it.length) { D = null; return bot(av + '¿Te provoca otra cosa?', [['Ver la carta', 'carta']]); }
     return resumen(av + (antes ? 'Actualicé tu pedido.' : 'Anotado.'));
   }
-  if (/\b(hola|buenas|buenos|que tal)\b/.test(t)) return bot('¡Hola, Andrea! ¿Qué te preparo hoy? Puedes escribirlo o mandarme un audio.', [['Lo de siempre', 'siempre'], ['Ver la carta', 'carta']]);
+  if (/\b(hola|buenas|buenos|que tal)\b/.test(t)) return bot('¡Hola, Andrea! ¿Qué te preparo hoy? Puedes escribirlo o mandarme un audio.', [...(confia() === 'nuevo' ? [] : [['Lo de siempre', 'siempre']]), ['Ver la carta', 'carta']]);
   if (/\bgracias\b/.test(t)) return bot('A ti. ¡Buen provecho!');
   bot('No te entendí bien. Dime qué platos quieres y cuántos, o mira la carta.', [['Ver la carta', 'carta'], ['Hablar con alguien', 'encarg']]);
 }
@@ -825,7 +837,7 @@ function ticket(p) {
   const min = Math.max(0, Math.floor(ahora() - p.t0)), tarde = min >= (p.min || S.cfg.min) - 10;
   const libres = p.modo === 'delivery';
   const pie = p.e === 'nuevo' ? `<button class="tb" data-a="cook" data-x="${p.n}">Empezar</button>` : p.e === 'prep' ? `<button class="tb" data-a="cook" data-x="${p.n}">Listo, empacado</button>`
-    : libres ? `<div class="sale"><span>Sale con</span><button class="tb" data-a="sale" data-x="${p.n}" data-y="Kevin">Kevin</button><button class="tb" data-a="sale" data-x="${p.n}" data-y="Luis">Luis</button></div>` : `<button class="tb" data-a="recogio" data-x="${p.n}">${p.pago === 'efectivo' ? `Cobrado ${sol(total(p))}, entregado` : 'Ya lo recogió'}</button>`;
+    : libres ? `<div class="sale"><span>Sale con</span><button class="tb" data-a="sale" data-x="${p.n}" data-y="Kevin">Kevin</button><button class="tb" data-a="sale" data-x="${p.n}" data-y="Luis">Luis</button></div>` : `<button class="tb" data-a="recogio" data-x="${p.n}">${p.pago === 'efectivo' ? `Cobrado ${sol(total(p))}, entregado` : 'Ya lo recogió'}</button><button class="tb novi" data-a="novino" data-x="${p.n}">No vino</button>`;
   const re = p.recien; p.recien = 0;
   return `<li class="tk${re ? ' cae' : ''}"><div class="tkc"><b>${p.n}</b><span class="${tarde ? 'tarde' : ''}">${min} min</span></div><p class="tkd">${donde(p)}<br>${esc(p.cli)}</p><ul>${p.it.map((i) => { const h = p.e === 'listo' || p.hecho[kk(i)]; return `<li><button data-a="tacha" data-x="${p.n}" data-y="${esc(kk(i))}" aria-pressed="${!!h}" ${p.e !== 'prep' ? 'disabled' : ''}><i>${i.q}</i><span>${esc(plato(i.id).n)}${COMBO[i.id] ? `<small>${plato(i.id).d}</small>` : ''}${i.o ? `<strong>${esc(i.o)}</strong>` : ''}</span></button></li>`; }).join('')}</ul>${p.notas.length ? `<p class="ojo">${p.notas.map(esc).join('<br>')}</p>` : ''}${pie}</li>`;
 }
@@ -850,7 +862,7 @@ function vMoto() {
   $('moCab').innerHTML = `<div class="quien">${['Kevin', 'Luis'].map((x) => `<button data-a="moto" data-x="${x}" aria-pressed="${x === m}">${x}</button>`).join('')}</div><span>${pl(hechos.length, 'entregado', 'entregados')}</span>`;
   const cobro = v && (v.pago === 'yape' ? `<div class="cobro pag"><b>Ya está pagado</b><span>Yape confirmado. No cobres nada.</span></div>` : `<div class="cobro"><b>Cobra ${sol(total(v))}</b><span>${v.paga > total(v) ? `Paga con ${s0(v.paga)}. Lleva ${sol(v.paga - total(v))} de vuelto.` : 'Paga con monto exacto.'}</span></div>`);
   const efe = porRendir(m), sum = red(efe.reduce((a, p) => a + total(p), 0));
-  $('moC').innerHTML = (v ? `<p class="mz">${v.zona}</p><h1>${esc(v.dir)}</h1><p class="mr">${esc(v.ref || 'Sin referencia')}</p>${v.pin ? `<div class="mimapa"><canvas id="moM" aria-label="Mapa con el punto de entrega"></canvas><small>© OpenStreetMap</small></div><a class="ira" href="https://www.google.com/maps/dir/?api=1&destination=${aLL(...v.pin).join()}" target="_blank" rel="noopener">Abrir en Google Maps</a>` : ''}${cobro}<dl><dt>Cliente</dt><dd>${esc(v.cli)}</dd><dt>Pedido ${v.n}</dt><dd>${v.it.map((i) => `${esc(nq(i))}`).join('<br>')}</dd>${v.notas.length ? `<dt>Ojo</dt><dd>${v.notas.map(esc).join(', ')}</dd>` : ''}</dl>` : `<div class="sinr"><h1>Sin entregas por ahora</h1><p>Cuando en cocina te asignen un pedido, aparece aquí.</p></div>`)
+  $('moC').innerHTML = (v ? `<p class="mz">${v.zona}</p><h1>${esc(v.dir)}</h1><p class="mr">${esc(v.ref || 'Sin referencia')}</p>${v.pin ? `<div class="mimapa"><canvas id="moM" aria-label="Mapa con el punto de entrega"></canvas><small>© OpenStreetMap</small></div><a class="ira" href="https://www.google.com/maps/dir/?api=1&destination=${aLL(...v.pin).join()}" target="_blank" rel="noopener">Abrir en Google Maps</a>` : ''}${cobro}<dl><dt>Cliente</dt><dd>${esc(v.cli)}${v.nuevo ? '<br><b>Es su primer pedido. Llámalo antes de salir.</b>' : ''}</dd><dt>Pedido ${v.n}</dt><dd>${v.it.map((i) => `${esc(nq(i))}`).join('<br>')}</dd>${v.notas.length ? `<dt>Ojo</dt><dd>${v.notas.map(esc).join(', ')}</dd>` : ''}</dl>` : `<div class="sinr"><h1>Sin entregas por ahora</h1><p>Cuando en cocina te asignen un pedido, aparece aquí.</p></div>`)
     + (ruta.length > 1 ? `<h2>Tu ruta</h2><ol>${ruta.map((p) => `<li><button data-a="par" data-x="${p.n}" aria-pressed="${p === v}"><b>${esc(p.dir)}</b><span>${p.zona}, ${p.e === 'asignado' ? 'por salir' : p.e === 'problema' ? 'no contesta' : 'en camino'}</span></button></li>`).join('')}</ol>` : '')
     + (sum ? `<div class="rinde"><p><b>${sol(sum)} en efectivo</b><span>de ${pl(efe.length, 'entrega', 'entregas')}, por entregar en caja</span></p><button data-a="rinde" data-x="${m}">Entregar</button></div>` : '');
   if (v?.pin && $('moM')) dibuja($('moM'), v.pin[0], v.pin[1] - 10, .75, [[...LOCAL, 'local'], [...v.pin, 'pin']]);
@@ -873,13 +885,14 @@ const PG = {
   },
   pagos() {
     const ret = S.ped.filter((p) => p.e === 'retenido'), ya = vale().filter((p) => p.pago === 'yape').reverse();
-    return `<div class="dos"><div><h1>${ret.length ? `${pl(ret.length, 'pedido espera', 'pedidos esperan')} su pago` : 'Ningún pago pendiente'}</h1><p class="ba">El pedido entra a cocina cuando el aviso de Yape llega al celular del negocio, no con la captura.</p>${ret.length ? `<ul class="fil">${ret.map((p) => `<li><div><b>${esc(p.cli)}, ${sol(total(p))}</b><span>${p.chk === 'no' ? 'Mandó una captura, pero al celular no llegó ningún Yape por ese monto.' : p.chk === 'menos' ? `Entraron ${sol(p.dio)}. Faltan ${sol(total(p) - p.dio)}.` : p.chk === 'cel' ? 'Dice que pagó, pero el celular no responde. Abre tu Yape y revisa.' : p.chk === 'busca' ? 'Mandó su captura. Buscando el abono…' : 'Todavía no manda su captura.'}</span></div><button class="sec" data-a="aprueba" data-x="${p.n}">Sí entró</button><button class="sec" data-a="rechaza" data-x="${p.n}">Anular</button></li>`).join('')}</ul>` : ''}
+    return `<div class="dos"><div><h1>${ret.length ? `${pl(ret.length, 'pedido espera', 'pedidos esperan')} su pago` : 'Ningún pago pendiente'}</h1><p class="ba">El pedido entra a cocina cuando el aviso de Yape llega al celular del negocio, no con la captura.</p>${ret.length ? `<ul class="fil">${ret.map((p) => `<li><div><b>${esc(p.cli)}, ${sol(total(p))}</b><span>${p.chk === 'no' ? 'Mandó una captura, pero al celular no llegó ningún Yape por ese monto.' : p.chk === 'menos' ? `Entraron ${sol(p.dio)}. Faltan ${sol(total(p) - p.dio)}.` : p.chk === 'cel' ? 'Dice que pagó, pero el celular no responde. Abre tu Yape y revisa.' : p.chk === 'busca' ? 'Mandó su captura. Buscando el abono…' : 'Todavía no manda su captura.'}${p.vence && !['cel', 'busca', 'menos'].includes(p.chk) ? ` Si no paga, se anula solo a las ${hora(p.vence)}.` : ''}</span></div><button class="sec" data-a="aprueba" data-x="${p.n}">Sí entró</button><button class="sec" data-a="rechaza" data-x="${p.n}">Anular</button></li>`).join('')}</ul>` : ''}
     <h2>Yapes comprobados</h2><table><thead><tr><th>Hora</th><th>Cliente</th><th>Aviso que llegó</th><th class="d">Monto</th></tr></thead><tbody>${ya.map((p) => `<tr><td>${hora(p.t0)}</td><td>${esc(p.cli)}</td><td>${p.op ? esc(avisoYape(p.cli, total(p))) : 'Aprobado a mano'}</td><td class="d">${cen(total(p))}</td></tr>`).join('')}</tbody></table></div>
     <aside><h2>Celular del Yape</h2><div class="caja"><b class="${S.cel ? 'cok' : 'cno'}">${S.cel ? 'Conectado' : 'No responde'}</b><p>${S.cel ? 'MacroDroid lee cada aviso de Yape y lo compara con los pedidos por el monto.' : 'Puede estar apagado o sin internet. Los pagos esperan tu revisión.'}</p><button class="sec" data-a="cel" data-x="${S.cel ? 0 : 1}">${S.cel ? 'Simular que se apaga' : 'Ya lo conecté'}</button></div><h2>Efectivo de los motorizados</h2>${['Kevin', 'Luis'].map((m) => { const a = porRendir(m), s = a.reduce((x, p) => x + total(p), 0), c = deMoto(m, ['asignado', 'camino', 'puerta', 'problema']).filter((p) => p.pago === 'efectivo').reduce((x, p) => x + total(p), 0); return `<div class="caja"><b>${m}</b><p>Tiene ${sol(s)}${c ? `, le falta cobrar ${sol(c)}` : ''}</p>${s ? `<button class="sec" data-a="rinde" data-x="${m}">Recibí el dinero</button>` : ''}</div>`; }).join('')}</aside></div>`;
   },
   clientes() {
     const per = CLIENTES.filter((c) => c[3] > c[2] * 2), res = CLIENTES.filter((c) => c[3] <= c[2] * 2);
     return `<div class="uno"><h1>${pl(per.length, 'cliente frecuente', 'clientes frecuentes')} dejaron de pedir</h1><p class="ba">Son tus clientes, con su número y lo que siempre piden. Puedes invitarlos a volver.</p><ul class="fil">${per.map(([n, q, c, d]) => `<li><div><b>${n}</b><span>Pedía ${q.replace(/^[PM]/, (l) => l.toLowerCase())} cada ${c} días. Hace ${d} que no pide.</span>${S.inv[n] ? `<q>${esc(S.inv[n])}</q>` : ''}</div>${S.inv[n] ? '<em>Invitación enviada</em>' : `<button class="sec" data-a="invita" data-x="${n}">Invitar</button>`}</li>`).join('')}</ul>
+    <h2>Solo pagan por adelantado</h2><p class="ba">Dejaron un pedido sin recibir. El sistema ya no les acepta efectivo hasta que tú lo permitas.</p>${S.plant.length ? `<ul class="fil">${S.plant.map((x, i) => `<li><div><b>${esc(x.cli)}</b><span>${x.por}. ${x.d}, pedido de ${sol(x.m)}</span></div><button class="sec" data-a="perdona" data-x="${i}">Aceptarle efectivo</button></li>`).join('')}</ul>` : '<p class="ba">Por ahora, nadie.</p>'}
     <h2>Siguen pidiendo</h2><table><thead><tr><th>Cliente</th><th>Lo de siempre</th><th class="d">Pide cada</th><th class="d">Último pedido</th></tr></thead><tbody>${res.map(([n, q, c, d]) => { const hoy = d === 0 || S.ped.some((p) => p.cli === n && p.e !== 'anulado'); return `<tr><td>${n}</td><td>${q}</td><td class="d">${c} días</td><td class="d">${hoy ? 'Hoy' : `Hace ${d} días`}</td></tr>`; }).join('')}</tbody></table></div>`;
   },
   carta() {
@@ -888,7 +901,7 @@ const PG = {
     <table><thead><tr><th>Foto</th><th>Plato</th><th class="d">Precio S/</th><th class="d">Disponible</th></tr></thead><tbody>${SEC.flatMap((z, k) => seccion(k)).map((c) => `<tr class="${S.no[c.id] ? 'nul' : ''}"><td class="ft"><label>${foto(c.id) ? `<img src="${foto(c.id)}" alt=""><span>Cambiar</span>` : '<span>Poner foto</span>'}<input type="file" accept="image/*" data-f="${c.id}" aria-label="Foto de ${esc(c.n)}"></label></td><td><b>${esc(c.n)}</b><span>${esc(c.d || '')}</span>${c.sec !== undefined ? `<button class="lk" data-a="borra" data-x="${c.id}">Quitar de la carta</button>` : ''}</td><td class="d"><input type="number" min="1" max="500" step="0.5" value="${precio(c.id)}" data-p="${c.id}" aria-label="Precio de ${esc(c.n)}"></td><td class="d"><button class="sec" data-a="agota" data-x="${c.id}" aria-pressed="${!S.no[c.id]}">${S.no[c.id] ? 'Se acabó' : 'Hay'}</button></td></tr>`).join('')}</tbody></table></div>`;
   },
   ajustes() {
-    return `<div class="uno aj"><h1>Ajustes de la demostración</h1><p class="ba">Ponle el nombre y el color del restaurante antes de mostrarla.</p><label>Nombre del restaurante<input id="ajN" maxlength="32" value="${esc(S.cfg.nombre)}"></label><fieldset><legend>Color</legend>${Object.keys(COLOR).map((c) => `<button class="sec" data-a="color" data-x="${c}" aria-pressed="${S.cfg.color === c}"><i style="background:linear-gradient(90deg,${COLOR[c][0]} 50%,${COLOR[c][2]} 50%)"></i>${COLOR[c][3]}</button>`).join('')}</fieldset><label>Minutos que prometes con la cocina tranquila<input id="ajM" type="number" min="15" max="120" value="${S.cfg.min}"></label><label>Comisión de la app de delivery, en %<input id="ajC" type="number" min="0" max="50" value="${S.cfg.com}"></label><p class="ba">Con más de 4 pedidos en cocina, el tiempo sube solo. Tus precios se cambian en Carta.</p></div>`;
+    return `<div class="uno aj"><h1>Ajustes de la demostración</h1><p class="ba">Ponle el nombre y el color del restaurante antes de mostrarla.</p><label>Nombre del restaurante<input id="ajN" maxlength="32" value="${esc(S.cfg.nombre)}"></label><fieldset><legend>Color</legend>${Object.keys(COLOR).map((c) => `<button class="sec" data-a="color" data-x="${c}" aria-pressed="${S.cfg.color === c}"><i style="background:linear-gradient(90deg,${COLOR[c][0]} 50%,${COLOR[c][2]} 50%)"></i>${COLOR[c][3]}</button>`).join('')}</fieldset><label>Minutos que prometes con la cocina tranquila<input id="ajM" type="number" min="15" max="120" value="${S.cfg.min}"></label><label>Comisión de la app de delivery, en %<input id="ajC" type="number" min="0" max="50" value="${S.cfg.com}"></label><label>Efectivo en el primer pedido, hasta S/<input id="ajE" type="number" min="0" max="500" value="${S.cfg.ef}"></label><p class="ba">Desde ese monto, un cliente nuevo paga antes por Yape. Con 0, siempre paga antes.</p><p class="ba">Con más de 4 pedidos en cocina, el tiempo sube solo. Tus precios se cambian en Carta.</p></div>`;
   },
 };
 function vDueno() {
@@ -925,7 +938,7 @@ const alCliente = (p, t, bs) => { if (p.mio) bot(t, bs); };
 const di = (t) => yo(t);
 const A = {
   vista(x) { U.v = x; $('toast').hidden = true; pinta(); }, tab(x) { U.tab = x; pinta(); },
-  mas() { const e = $('ejemplos'); e.hidden = !e.hidden; $('bMas').setAttribute('aria-expanded', !e.hidden); e.innerHTML = `<p>Mensajes de ejemplo</p>${EJEM.map((t) => `<button data-a="di">${t}</button>`).join('')}<p>Pantalla</p><button data-a="solo">${U.solo ? 'Mostrar el chat al costado' : 'Ocultar el chat del costado'}</button><button data-a="grabar">Ocultar esta barra para grabar (Esc la devuelve)</button><button data-a="vuelve2">Entrar al catálogo como cliente que vuelve</button><button data-a="lleno">Simular noche llena: 10 pedidos más</button><button data-a="reiniciar">Reiniciar la demostración</button>`; },
+  mas() { const e = $('ejemplos'); e.hidden = !e.hidden; $('bMas').setAttribute('aria-expanded', !e.hidden); e.innerHTML = `<p>Mensajes de ejemplo</p>${EJEM.map((t) => `<button data-a="di">${t}</button>`).join('')}<p>Andrea, la clienta del chat, es</p>${[['cumplido', 'Conocida: paga como quiera'], ['nuevo', `Nueva: efectivo hasta ${s0(S.cfg.ef)}`], ['fallo', 'Dejó un pedido sin recibir: solo Yape']].map(([k, t]) => `<button data-a="quien" data-x="${k}" aria-pressed="${confia() === k}">${t}</button>`).join('')}<p>Pantalla</p><button data-a="solo">${U.solo ? 'Mostrar el chat al costado' : 'Ocultar el chat del costado'}</button><button data-a="grabar">Ocultar esta barra para grabar (Esc la devuelve)</button><button data-a="vuelve2">Entrar al catálogo como cliente que vuelve</button><button data-a="lleno">Simular noche llena: 10 pedidos más</button><button data-a="reiniciar">Reiniciar la demostración</button>`; },
   di(x, y, b) { if (angosto()) { U.v = 'cliente'; pinta(); } escribe(b.textContent); },
   solo() { U.solo = !U.solo; pinta(); }, grabar() { document.body.classList.add('grabar'); }, verBarra() { document.body.classList.remove('grabar'); }, reiniciar() { try { localStorage.removeItem(LLAVE + '-carrito'); } catch {} inicia(); },
   carta() { di('Ver la carta'); verCarta(); }, siempre() { escribe('Lo de siempre'); }, encarg() { escribe('Quiero hablar con el encargado'); },
@@ -988,33 +1001,36 @@ const A = {
   zonas() { hoja(`<h2 id="hjT">Elegir zona</h2>${ZONAS.map((z) => `<button data-a="zona" data-x="${z.n}"><b>${z.n}</b><span>Delivery ${sol(z.p)}</span></button>`).join('')}<button data-a="zona" data-x="">Mi zona no aparece</button>`); },
   zona(x) { cierraHoja(); if (!D) return; di(x || 'Mi zona no aparece'); const z = ZONAS.find((q) => q.n === x); z ? ponZona(z) : lejos(); },
   yape() {
-    if (!D) return; di('Yape'); const p = crea({ pago: 'yape', e: 'retenido' }); U.yp = p.n;
-    bot(`Yapea <b>${sol(total(p))}</b> al número de ${esc(S.cfg.nombre)}, y mándame la captura.`, [['Ya yapeé', 'simula']]); pinta();
+    if (!D) return; di('Yape'); const p = crea({ pago: 'yape', e: 'retenido', vence: ahora() + VENCE }); U.yp = p.n;
+    bot(`Yapea <b>${sol(total(p))}</b> al número de ${esc(S.cfg.nombre)}, y mándame la captura. Te guardo el pedido ${VENCE} minutos.`, [['Ya yapeé', 'simula']]); pinta();
   },
   simula() { hoja(`<h2 id="hjT">Pago simulado</h2><p>En esta demostración no se mueve dinero. Elige qué quieres probar.</p><button data-a="paga" data-x="si"><b>El cliente sí yapeó</b><span>Llega el aviso al celular y el pedido pasa a cocina</span></button><button data-a="paga" data-x="falsa"><b>Manda una captura falsa</b><span>No llega ningún aviso, el pedido se queda esperando</span></button><button data-a="paga" data-x="menos"><b>Yapeó S/ 10 menos</b><span>El monto no coincide y le pide la diferencia</span></button><button data-a="paga" data-x="cel"><b>El celular del negocio se apagó</b><span>El dueño recibe la alerta y revisa a mano</span></button>`); },
   paga(x) { cierraHoja(); const p = P(U.yp); if (p?.e === 'retenido') yapea(p, x); },
   resto() { const p = P(U.yp); di('Ya yapeé lo que falta'); if (p?.e === 'retenido') yapea(p, 'si'); },
   cel(x) { S.cel = +x; pinta(); if (!S.cel) return aviso('Celular sin señal.', 'Los pagos quedan para revisar a mano.'); const e = S.ped.find((p) => p.e === 'retenido' && p.chk === 'cel'); e ? yapOk(e) : aviso('Celular conectado.', 'Los Yapes se vuelven a comprobar solos.'); },
-  rev() { const p = P(U.yp); di('Volver a revisar'); if (p?.e !== 'retenido') return; bot('Volví a revisar y sigue sin aparecer. Si ya te lo descontaron, el encargado lo verifica contigo.', [['Hablar con alguien', 'encarg'], ['Pagar en efectivo', 'aefec']], '', 1500); },
-  aefec() { const p = P(U.yp); di('Pagar en efectivo'); if (p?.e !== 'retenido') return; p.pago = 'efectivo'; p.paga = total(p); aCocina(p, `De acuerdo, pagas ${sol(total(p))} al recibir.`); },
-  efec() { if (!D) return; di(D.modo === 'recojo' ? 'Efectivo al recoger' : 'Efectivo al recibir'); if (D.modo === 'recojo') return cobraEf(0); D.st = 'cash'; const t = totalD(D); bot('¿Con cuánto vas a pagar? Así te llevamos el vuelto.', [['Monto exacto', 'cash', '0'], ...[100, 200, 300, 500].filter((n) => n > t).slice(0, 2).map((n) => [`Con S/ ${n}`, 'cash', String(n)])]); },
+  rev() { const p = P(U.yp); di('Volver a revisar'); if (p?.e !== 'retenido') return; bot('Volví a revisar y sigue sin aparecer. Si ya te lo descontaron, el encargado lo verifica contigo.', [['Hablar con alguien', 'encarg'], ...(confia() === 'cumplido' ? [['Pagar en efectivo', 'aefec']] : [])], '', 1500); },
+  aefec() { const p = P(U.yp); di('Pagar en efectivo'); if (p?.e !== 'retenido' || confia() !== 'cumplido') return; p.pago = 'efectivo'; p.paga = total(p); aCocina(p, `De acuerdo, pagas ${sol(total(p))} al recibir.`); },
+  efec() { if (!D) return; di(D.modo === 'recojo' ? 'Efectivo al recoger' : 'Efectivo al recibir'); if (!puedeEf(totalD(D))) return bot(sinEf(), [['Pagar con Yape', 'yape']]); if (D.modo === 'recojo') return cobraEf(0); D.st = 'cash'; const t = totalD(D); bot('¿Con cuánto vas a pagar? Así te llevamos el vuelto.', [['Monto exacto', 'cash', '0'], ...[100, 200, 300, 500].filter((n) => n > t).slice(0, 2).map((n) => [`Con S/ ${n}`, 'cash', String(n)])]); },
   cash(x) { if (!D) return; di(+x ? `Con S/ ${x}` : 'Monto exacto'); cobraEf(+x); },
   tacha(x, y) { const p = P(x); p.hecho[y] = p.hecho[y] ? 0 : 1; pinta(); },
   cook(x) { const p = P(x); if (p.e === 'nuevo') { p.e = 'prep'; alCliente(p, 'Ya estamos preparando tu pedido.'); } else { p.e = 'listo'; for (const i of p.it) p.hecho[kk(i)] = 1; alCliente(p, p.modo === 'recojo' ? `Tu pedido n.º ${p.n} está listo. Ya puedes venir a recogerlo.` : 'Tu pedido ya está empacado, por salir.'); } p.recien = 1; pinta(); },
   sale(x, y) { const p = P(x); p.e = 'asignado'; p.moto = y; U.moto = y; U.par = p.n; U.pt.moto = 1; aviso(`Pedido ${p.n} con ${y}.`, 'Ya lo ve en su celular.'); pinta(); },
+  novino(x) { const p = P(x); p.e = 'devuelto'; planta(p, 'No vino a recogerlo'); aviso('Pedido sin recoger.', `${p.cli} ahora paga por adelantado.`); alCliente(p, `Tu pedido n.º ${p.n} se quedó en el local. El próximo se paga antes por Yape.`); pinta(); },
   recogio(x) { const p = P(x); p.e = 'entregado'; p.rend = 1; alCliente(p, '¡Buen provecho, Andrea! Gracias por tu compra.'); pinta(); },
   moto(x) { U.moto = x; U.par = 0; pinta(); }, par(x) { U.par = +x; pinta(); },
   parte() { const a = deMoto(U.moto, ['asignado']); for (const p of a) { p.e = 'camino'; alCliente(p, `${U.moto} ya salió con tu pedido.${p.pago === 'efectivo' ? ` Ten listo ${sol(p.paga)}.` : ' Ya está pagado, solo recíbelo.'}`); } pinta(); },
   llegue(x) { const p = P(x); p.e = 'puerta'; U.par = p.n; alCliente(p, `${p.moto} está afuera con tu pedido.`); pinta(); },
   entrega(x) { const p = P(x); p.e = 'entregado'; U.par = 0; alCliente(p, '¡Buen provecho, Andrea! ¿Llegó todo bien?', [['Todo bien', 'bien'], ['Hubo un problema', 'mal']]); pinta(); },
   nadie(x) { const p = P(x); p.e = 'problema'; U.pt.dueno = 1; alCliente(p, `${p.moto} está en tu puerta y nadie sale. ¿Puedes acercarte, por favor?`); pinta(); },
-  vuelve(x) { const p = P(x); p.e = 'devuelto'; U.par = 0; alCliente(p, 'No pudimos entregarte el pedido y está de regreso en el local. El encargado te va a escribir.'); pinta(); },
+  vuelve(x) { const p = P(x); p.e = 'devuelto'; U.par = 0; planta(p, 'Nadie salió a recibirlo'); aviso('El pedido regresó.', `${p.cli} ahora paga por adelantado.`); alCliente(p, 'No pudimos entregarte el pedido y está de regreso en el local. El encargado te va a escribir. El próximo se paga antes por Yape.'); pinta(); },
   rinde(x) { const a = porRendir(x), s = a.reduce((n, p) => n + total(p), 0); a.forEach((p) => { p.rend = 1; }); aviso(`${x} entregó ${sol(s)}.`, 'Su cuenta quedó en cero.'); pinta(); },
   bien() { di('Todo bien'); bot('¡Qué bueno! Te esperamos la próxima.'); }, mal() { di('Hubo un problema'); bot('Cuéntame qué pasó y se lo paso al encargado.'); },
   aprueba(x) { const p = P(x); aCocina(p, `Pago confirmado: ${sol(total(p))}.`); apaga(); },
   rechaza(x) { const p = P(x); anula(p); apaga(); alCliente(p, `Anulamos el pedido n.º ${p.n} porque el pago no llegó. Si quieres, lo hacemos de nuevo.`); },
   atiende(x) { const r = S.resp[x]; r.ok = 1; bot(r.q.startsWith('Reclamo') ? 'Hola Andrea, soy el encargado. Disculpa lo que pasó. ¿Te mando otra porción ahora o te lo descuento en tu próximo pedido?' : 'Hola Andrea, soy el encargado. ¿En qué te ayudo?'); aviso('Respuesta enviada', 'La ves en el chat del cliente.'); pinta(); },
   llamar(x) { const p = P(x); alCliente(p, 'Hola, tu pedido está en la puerta. ¿Nos ayudas a recibirlo?'); aviso('Mensaje enviado', `a ${p.cli}.`); },
+  perdona(x) { const [c] = S.plant.splice(+x, 1); if (c.cli === YOC) S.quien = 'cumplido'; aviso(c.cli, 'puede volver a pagar en efectivo.'); pinta(); },
+  quien(x) { inicia(); S.quien = x === 'fallo' ? 'nuevo' : x; if (x === 'fallo') S.plant.unshift({ cli: YOC, por: 'Nadie salió a recibirlo', m: 74.9, d: 'Ayer' }); U.v = angosto() ? 'cliente' : U.v === 'cliente' ? 'dueno' : U.v; $('ejemplos').hidden = true; pinta(); aviso({ nuevo: 'Andrea pide por primera vez.', cumplido: 'Andrea ya es cliente conocida.', fallo: 'Andrea dejó un pedido sin recibir.' }[x], 'Haz un pedido y elige cómo pagar.'); },
   invita(x) { const c = CLIENTES.find((k) => k[0] === x); S.inv[x] = `Hola ${x.split(' ')[0]}, hace días que no te vemos. ¿Te preparo lo de siempre: ${c[1].replace(/^[PM]/, (l) => l.toLowerCase())}?`; pinta(); },
   agota(x) { S.no[x] = !S.no[x]; pinta(); }, hornea(x) { S.q = Math.max(0, S.q + +x); pinta(); },
   color(x) { S.cfg.color = x; guarda(); pinta(); },
@@ -1030,7 +1046,7 @@ document.addEventListener('change', (e) => {
   const v = e.target.value;
   if (e.target.dataset.f) { if (e.target.files[0]) ponFoto(e.target.dataset.f, e.target.files[0]); return; }
   if (e.target.dataset.p) { if (+v > 0) S.cfg.precios[e.target.dataset.p] = red(+v); } else if (e.target.id === 'ajN') S.cfg.nombre = v.trim() || S.cfg.nombre;
-  else if (e.target.id === 'ajM') S.cfg.min = Math.min(120, Math.max(15, +v || 35)); else if (e.target.id === 'ajC') S.cfg.com = Math.min(50, Math.max(0, +v || 0)); else return;
+  else if (e.target.id === 'ajM') S.cfg.min = Math.min(120, Math.max(15, +v || 35)); else if (e.target.id === 'ajE') S.cfg.ef = Math.min(500, Math.max(0, +v || 0)); else if (e.target.id === 'ajC') S.cfg.com = Math.min(50, Math.max(0, +v || 0)); else return;
   guarda(); pinta();
 });
 $('campo').addEventListener('input', boton);
@@ -1047,7 +1063,7 @@ async function ponFoto(id, f) {
 }
 $('pie').addEventListener('submit', (e) => { e.preventDefault(); const v = $('campo').value; $('campo').value = ''; boton(); v.trim() ? escribe(v) : escribe(AUDIO, 1); });
 document.querySelectorAll('[data-ic]').forEach((e) => { e.innerHTML = I[e.dataset.ic]; });
-setInterval(() => { if (!['nvN', 'nvD', 'nvP', 'nvS', 'ajN', 'ajM', 'ajC'].some((i) => $(i) === document.activeElement || $(i)?.id.startsWith('nv') && $('nvN').value) && !document.activeElement?.dataset?.p) pinta(); }, 30000);
+setInterval(() => { vencen(); if (!['nvN', 'nvD', 'nvP', 'nvS', 'ajN', 'ajM', 'ajC', 'ajE'].some((i) => $(i) === document.activeElement || $(i)?.id.startsWith('nv') && $('nvN').value) && !document.activeElement?.dataset?.p) pinta(); }, 30000);
 inicia();
 window.__demo = { entender, estado: () => ({ S, D, U }) };
 
